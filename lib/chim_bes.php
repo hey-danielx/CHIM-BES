@@ -227,6 +227,46 @@ function chimBesGetActorState(string $actorName): array
     }
 }
 
+// Copy persisted state to an existing NPC; the plugin table remains the live cache.
+function chimBesStoreNpcPluginState(string $actorName): void
+{
+    global $db;
+    static $supported = null;
+    try {
+        if ($supported === null) {
+            $supported = false;
+            $enginePath = (string) ($GLOBALS['ENGINE_PATH'] ?? '');
+            $classFile = rtrim($enginePath, '/\\') . '/lib/core/npc_master.class.php';
+            if (!class_exists('NpcMaster', false) && $enginePath !== '' && is_file($classFile)) {
+                require_once $classFile;
+            }
+            if (method_exists('NpcMaster', 'setPluginData')) {
+                $column = $db->fetchOne("SELECT 1 AS supported FROM information_schema.columns
+                    WHERE table_schema = 'public' AND table_name = 'core_npc_master'
+                    AND column_name = 'plugin_extended_data'");
+                $supported = !empty($column['supported']);
+            }
+        }
+        if (!$supported) return;
+        // Events carry names, not FormIDs. Never choose between ambiguous profiles.
+        $match = $db->fetchOne("SELECT min(id) AS id, count(*) AS matches FROM
+            (SELECT id FROM core_npc_master WHERE npc_name = $1 LIMIT 2) candidates", [$actorName]);
+        if ((int) ($match['matches'] ?? 0) !== 1) return;
+        $row = $db->fetchOne("SELECT to_jsonb(state) - 'actor_name' - 'updated_at' AS data
+            FROM plugins.chim_bes_actor_state state WHERE actor_name = $1", [$actorName]);
+        if (empty($row['data'])) return;
+        $state = json_decode($row['data'], true, 512, JSON_THROW_ON_ERROR);
+        $state['items'] = chimBesParseItemList((string) ($state['items'] ?? ''));
+        if (!(new NpcMaster())->setPluginData((int) $match['id'], 'chim_bes', [
+            'actor_name' => $actorName, 'state' => (object) $state, 'updated_at' => gmdate('c'),
+        ])) {
+            throw new RuntimeException('npc_plugin_state_not_saved');
+        }
+    } catch (Throwable $e) {
+        error_log('[CHIM-BES] Could not store NPC plugin state; live cache retained.');
+    }
+}
+
 function chimBesUpsertBrokenItem(string $actorName, string $itemName): void
 {
     $actorName = trim($actorName);
@@ -253,6 +293,7 @@ function chimBesUpsertBrokenItem(string $actorName, string $itemName): void
             in_combat = TRUE,
             updated_at = CURRENT_TIMESTAMP
     ");
+    chimBesStoreNpcPluginState($actorName);
 }
 
 function chimBesMarkCombatEnded(string $actorName): void
@@ -271,6 +312,7 @@ function chimBesMarkCombatEnded(string $actorName): void
             updated_at = CURRENT_TIMESTAMP
         WHERE actor_name = '{$nameSql}'
     ");
+    chimBesStoreNpcPluginState($actorName);
 }
 
 function chimBesClearActorState(string $actorName): void
@@ -290,6 +332,7 @@ function chimBesClearActorState(string $actorName): void
             updated_at = CURRENT_TIMESTAMP
         WHERE actor_name = '{$nameSql}'
     ");
+    chimBesStoreNpcPluginState($actorName);
 }
 
 function chimBesParsePayload(string $data): void
