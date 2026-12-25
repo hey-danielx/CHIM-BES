@@ -1,0 +1,77 @@
+{
+  "$schema": "https://raw.githubusercontent.com/Dwemer-Dynamics/CHIM/dev/client/docs/plugins/plugin.schema.json",
+  "id": "chim-bes",
+  "name": "CHIM-BES",
+  "version": "1.0.0",
+  "description": "Lets CHIM NPCs comment when Breakable Equipment System breaks their gear in combat.",
+  "authors": [{"name": "hey-danielx", "url": "https://github.com/hey-danielx"}],
+  "homepage": "https://github.com/hey-danielx/CHIM-BES",
+
+  "api": "^1.0",
+
+  "entry": "ChimBes\\ChimBesPlugin",
+  "autoload": {"psr-4": {"ChimBes\\": "src/"}},
+
+  "hooks": [
+    "dialogue.context.sections",
+    "game.event.recorded",
+    "plugin.turn.requested",
+    "plugin.turn.completed"
+  ],
+
+  "settings": {
+    "combat_banter": {
+      "type": "boolean",
+      "default": true,
+      "label": "Add Broken-Gear Comments To Combat Banter",
+      "description": "NPCs can mention their own shattered armor (and the player's, if it broke) during fight chatter.",
+      "group": "Comments"
+    },
+    "after_battle": {
+      "type": "boolean",
+      "default": true,
+      "label": "Comment After Battle Ends",
+      "description": "A follower whose gear broke can speak once combat ends, such as \"We won... but my boots were destroyed!\"",
+      "group": "Comments"
+    },
+    "include_gear_broken": {
+      "type": "boolean",
+      "default": true,
+      "label": "Show Broken Gear Lines In Prompts",
+      "description": "NPCs see lines such as \"Lydia's Iron Armor has broken.\" in their recent events.",
+      "group": "Events In Prompts"
+    },
+    "include_fight": {
+      "type": "boolean",
+      "default": true,
+      "label": "Show Fight Markers In Prompts",
+      "description": "Fight start and end markers only keep this plugin's broken-gear list. NPCs never see them, so this switch changes nothing.",
+      "group": "Events In Prompts",
+      "ingame": false
+    }
+  },
+
+  "event_types": {
+    "gear_broken": {
+      "description": "Breakable Equipment System broke a piece of the player's or a follower's gear.",
+      "fields": {
+        "item": {"type": "string", "required": true, "description": "The name of the broken item."},
+        "dropped": {"type": "boolean", "description": "The broken item fell to the ground."}
+      },
+      "roles": ["wearer"],
+      "visible_to_npcs": true,
+      "lifetime_hours": 24,
+      "text_template": "{{wearer}}'s {{item}} has broken."
+    },
+    "fight": {
+      "description": "A follower whose gear broke started a new fight or came out of one. Only keeps the broken-gear list.",
+      "fields": {
+        "phase": {"type": "enum", "required": true, "options": ["started", "ended"], "description": "Whether the fight started or ended."}
+      },
+      "roles": ["fighter"],
+      "visible_to_npcs": false,
+      "lifetime_hours": 1,
+      "text_template": "{{fighter}}'s fight {{phase}}."
+    }
+  }
+}
